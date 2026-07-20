@@ -1,0 +1,170 @@
+esphome:
+  name: esp32
+  friendly_name: ESP32
+
+esp32:
+  board: esp32dev
+  framework:
+    type: esp-idf
+
+# Bật tính năng ghi log
+logger:
+
+# Bật giao diện Web 
+web_server:
+  port: 80
+
+# Enable Home Assistant API
+api:
+  encryption:
+    key: "mUNIo+W51O5aRVhtnqW08x0HJ9eLYEchLMF4S5QKtNQ="
+
+ota:
+  - platform: esphome
+    password: "e7b015cf007598889b72dfefc137329a"
+
+wifi:
+  ssid: "MINH TRI"
+  password: "21022004"
+  ap:
+    ssid: "Esp32 Fallback Hotspot"
+    password: "wGcQqLTSFZVI"
+
+captive_portal:
+
+# --- CẤU HÌNH NÚT NGUỒN BẬT PC ---
+switch:
+  - platform: gpio
+    pin: 
+      number: 21
+      inverted: true 
+    id: relay_pc
+    name: "Nút Nguồn PC"
+    icon: "mdi:power"
+    restore_mode: ALWAYS_OFF 
+    
+    on_turn_on:
+      - delay: 500ms
+      - switch.turn_off: relay_pc
+
+
+# --- CẤU HÌNH NÚT RESET PC ---
+  - platform: gpio
+    pin: 
+      number: 22 # Thay số 22 bằng chân GPIO thực tế bạn dùng cho relay Reset
+      inverted: true 
+    id: relay_reset_pc
+    name: "Nút Reset PC"
+    icon: "mdi:restart"
+    restore_mode: ALWAYS_OFF 
+    
+    on_turn_on:
+      - delay: 500ms
+      - switch.turn_off: relay_reset_pc
+      
+# --- CẤU HÌNH 2 SERVO SG90 (CHÂN VÀNG 18, 19) ---
+output:
+  - platform: ledc
+    id: servo_pwm_x
+    pin: 18 
+    frequency: 50 Hz
+  - platform: ledc
+    id: servo_pwm_y
+    pin: 19 
+    frequency: 50 Hz
+
+servo:
+  - id: servo_x
+    output: servo_pwm_x
+    min_level: 3.0%  
+    idle_level: 7.5% 
+    max_level: 12.0% 
+  - id: servo_y
+    output: servo_pwm_y
+    min_level: 3.0%
+    idle_level: 7.5%
+    max_level: 12.0%
+
+# ========================================================
+# TẤT CẢ CÁC CẢM BIẾN (JOYSTICK, DHT22, HC-SR04)
+# ========================================================
+sensor:
+  # --- 1. ĐỌC JOYSTICK TRỤC X ---
+  - platform: adc
+    pin: 32
+    id: joystick_x
+    name: "Joystick (Trục X - Trái Phải)"
+    update_interval: 20ms
+    attenuation: 11db 
+    filters:
+      - calibrate_linear:
+          - 0.40 -> -1.0  # Nâng hẳn lên 0.40. Chỉ cần điện áp tụt xuống 0.40V là tự hiểu đã chạm đáy!
+          - 1.20 -> 0.0   
+          - 1.60 -> 0.0   
+          - 3.00 -> 1.0   
+      - clamp:
+          min_value: -1.0 # Các điện áp dư thừa (dưới 0.40V) sẽ bị khóa cứng ở -1.0
+          max_value: 1.0
+      - delta: 0.02  
+    on_value:
+      then:
+        - servo.write:
+            id: servo_x
+            level: !lambda 'return x;'
+
+  # --- 2. ĐỌC JOYSTICK TRỤC Y ---
+  - platform: adc
+    pin: 33
+    id: joystick_y
+    name: "Joystick (Trục Y - Lên Xuống)"
+    update_interval: 20ms
+    attenuation: 11db 
+    filters:
+      - calibrate_linear:
+          - 0.40 -> -1.0  # Nâng hẳn lên 0.40. Chỉ cần điện áp tụt xuống 0.40V là tự hiểu đã chạm đáy!
+          - 1.20 -> 0.0   
+          - 1.60 -> 0.0   
+          - 3.00 -> 1.0   
+      - clamp:
+          min_value: -1.0 # Các điện áp dư thừa (dưới 0.40V) sẽ bị khóa cứng ở -1.0
+          max_value: 1.0
+      - delta: 0.02
+    on_value:
+      then:
+        - servo.write:
+            id: servo_y
+            level: !lambda 'return x;'
+
+  # --- 3. CẢM BIẾN NHIỆT ĐỘ & ĐỘ ẨM DHT22 ---
+  - platform: dht
+    pin: 4
+    model: DHT22
+    temperature:
+      name: "Nhiệt độ phòng"
+    humidity:
+      name: "Độ ẩm phòng"
+    update_interval: 10s # Cập nhật mỗi 10 giây để DHT22 không bị đơ
+
+  # --- 4. CẢM BIẾN KHOẢNG CÁCH SIÊU ÂM HC-SR04 ---
+  - platform: ultrasonic
+    trigger_pin: 5
+    echo_pin: 16
+    name: "Khoảng cách HC-SR04"
+    update_interval: 1s # Cập nhật khoảng cách mỗi 1 giây
+    filters:
+      - filter_out: nan # Lọc bỏ các giá trị ảo (nhiễu sóng)
+
+# --- CẤU HÌNH NÚT NHẤN JOYSTICK BẬT PC ---
+binary_sensor:
+  - platform: gpio
+    pin:
+      number: 27
+      mode:
+        input: true
+        pullup: true 
+      inverted: true 
+    id: joystick_btn
+    name: "Nút nhấn Joystick"
+    on_press:
+      then:
+        - switch.turn_on: relay_pc
